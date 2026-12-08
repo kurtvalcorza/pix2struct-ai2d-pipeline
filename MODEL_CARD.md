@@ -127,7 +127,7 @@ Prohibited even where the model would work: using answers to grade, rank, place,
 - `config.json` SHA-256: `bbb61790293483693c82c55f4c41c8c79514297dae72c2454d85b8cdf2e21d2d` (4,889 bytes; `Pix2StructForConditionalGeneration`)
 - `preprocessor_config.json` SHA-256: `9662520ca2d4e38fccb8465ea3b443a88ced7079e6cb2b6e0230bae98c83b5c1` (249 bytes; `is_vqa` true, `max_patches` 2048, 16×16 patches)
 - Adapter artifact format: `org.valcorza.pix2struct-ai2d-base.adapter.v1` / `1.0` — `adapter.safetensors` (the trained tensors only, in float32; 29 tensors for the default two blocks and the final layer norm) plus `manifest.json` naming the base id, revision, `model.safetensors` digest, tensor names, file size and SHA-256, training configuration and epoch history.
-- Weight format: SafeTensors; loader `Pix2StructForConditionalGeneration.from_pretrained(<dir>, local_files_only=True, trust_remote_code=False, dtype=float32)` with `Pix2StructProcessor` from the same directory, the image processor called with `header_text=<prompt>` and `font_bytes=header_font_bytes()`. The upstream `pytorch_model.bin` is not part of the manifest and is never loaded.
+- Weight format: SafeTensors; loader `Pix2StructForConditionalGeneration.from_pretrained(<dir>, local_files_only=True, trust_remote_code=False, dtype=float32)` with `Pix2StructProcessor` from the same directory; `encode_vqa_inputs` renders each prompt as the header with the image processor's own `render_header(..., font_bytes=header_font_bytes())`, then calls the image processor with `is_vqa=False` so no second header is drawn (transformers 5.x refuses `font_bytes` as a call keyword). The upstream `pytorch_model.bin` is not part of the manifest and is never loaded.
 
 ## Input/output contract
 
