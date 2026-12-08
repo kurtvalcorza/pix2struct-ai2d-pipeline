@@ -450,7 +450,10 @@ class Pix2StructAI2DPipeline:
         if not getattr(processor.image_processor, "is_vqa", False):
             raise RuntimeError("snapshot image processor is not the VQA variant (is_vqa=False); refusing")
         # The checkpoint is stored in bfloat16; it is upcast to float32 for CPU inference and training.
-        model = Pix2StructForConditionalGeneration.from_pretrained(location, dtype=torch.float32, **common)
+        # transformers 5.x defaults Pix2Struct to sdpa; eager reproduces the 4.57.6 training numerics.
+        model = Pix2StructForConditionalGeneration.from_pretrained(
+            location, dtype=torch.float32, attn_implementation="eager", **common
+        )
         return cls._from_model(model, processor, resolved_device, source)
 
     @classmethod
