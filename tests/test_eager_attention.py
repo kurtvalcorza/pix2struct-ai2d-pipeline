@@ -28,10 +28,11 @@ class _Loaded(Exception):
 
 def _snapshot(root):
     (root / "config.json").write_bytes(_CONFIG)
+    digest = hashlib.sha256(_CONFIG).hexdigest()
     manifest = {
         "modelId": MODEL_ID,
         "revision": MODEL_REVISION,
-        "files": [{"path": "config.json", "bytes": len(_CONFIG), "sha256": hashlib.sha256(_CONFIG).hexdigest()}],
+        "files": [{"path": "config.json", "bytes": len(_CONFIG), "sha256": digest}],
     }
     (root / MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
 
@@ -48,8 +49,9 @@ def test_from_pretrained_requests_eager_attention(tmp_path, monkeypatch):
         raise _Loaded
 
     # Patch the real classes' loaders; transformers' lazy module resolves the names itself.
+    model_cls = transformers.Pix2StructForConditionalGeneration
     monkeypatch.setattr(transformers.Pix2StructProcessor, "from_pretrained", classmethod(_processor))
-    monkeypatch.setattr(transformers.Pix2StructForConditionalGeneration, "from_pretrained", classmethod(_model))
+    monkeypatch.setattr(model_cls, "from_pretrained", classmethod(_model))
     with pytest.raises(_Loaded):
         Pix2StructAI2DPipeline.from_pretrained(device="cpu", weights_dir=tmp_path, allow_download=False)
     assert len(calls) == 1
