@@ -161,6 +161,27 @@ def header_font_bytes() -> bytes:
     return bytes(data)
 
 
+def encode_vqa_inputs(
+    image_processor: Any, images: Sequence[Image.Image], prompts: Sequence[str], font_bytes: bytes
+) -> Any:
+    """Encode (diagram, question) pairs for the VQA model: the question is rendered as the header in
+    ``font_bytes`` by the processor's own ``render_header``, then the processor runs with ``is_vqa=False``
+    so it does not render a header again. transformers 5.x refuses ``font_bytes`` as a call kwarg, and
+    without it the processor would fetch ``ybelkada/fonts/Arial.TTF`` from the Hub."""
+    import numpy as np
+    import torch
+
+    if len(images) != len(prompts):
+        raise ValueError(f"{len(images)} images but {len(prompts)} prompts")
+    rendered = []
+    for image, prompt in zip(images, prompts, strict=True):
+        # Channel-first uint8, the layout the processor's own preparation hands to render_header.
+        pixels = torch.from_numpy(np.asarray(image.convert("RGB"), dtype=np.uint8).transpose(2, 0, 1).copy())
+        with_header = image_processor.render_header(pixels, prompt, font_bytes=font_bytes)
+        rendered.append(Image.fromarray(np.asarray(with_header, dtype=np.uint8).transpose(1, 2, 0)))
+    return image_processor(rendered, is_vqa=False, return_tensors="pt")
+
+
 def normalize_answer(text: str) -> str:
     """Normalisation for option matching: lower-case, punctuation removed, whitespace collapsed."""
     return " ".join(_PUNCT_RE.sub(" ", text.lower()).split())
@@ -444,12 +465,9 @@ class Pix2StructAI2DPipeline:
             param.requires_grad_(False)
 
         def runner(image: Image.Image, prompt: str, max_new_tokens: int) -> dict[str, Any]:
-            # The image processor is called directly: Pix2StructProcessor.__call__ drops the
-            # font_bytes kwarg, and font_bytes is what replaces the default Hub font download
-            # (see header_font_bytes). The VQA processor renders the prompt as the header.
-            inputs = processor.image_processor(
-                image, header_text=prompt, return_tensors="pt", font_bytes=font_bytes
-            ).to(device)
+            # The prompt is rendered as the header in the bundled font (see header_font_bytes and
+            # encode_vqa_inputs), which replaces the default Hub font download.
+            inputs = encode_vqa_inputs(processor.image_processor, [image], [prompt], font_bytes).to(device)
             with torch.inference_mode():
                 generated = model.generate(
                     **inputs, max_new_tokens=max_new_tokens, do_sample=False, num_beams=1
@@ -591,9 +609,7 @@ class Pix2StructAI2DPipeline:
             with Image.open(record["image"]) as image:
                 images.append(image.convert("RGB"))
         prompts = [format_prompt(r["question"], r["options"]) for r in records]
-        inputs = processor.image_processor(
-            images, header_text=prompts, return_tensors="pt", font_bytes=self._font_bytes
-        ).to(device)
+        inputs = encode_vqa_inputs(processor.image_processor, images, prompts, self._font_bytes).to(device)
         with torch.no_grad():
             hidden = model.encoder(
                 flattened_patches=inputs["flattened_patches"], attention_mask=inputs["attention_mask"]
